@@ -7,9 +7,42 @@ on:
     branches: [ main ]
 
 jobs:
+  lint:
+    name: Lint (luacheck & rockspecs)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Lua 5.4
+        uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4"
+
+      - name: Setup LuaRocks
+        uses: leafo/gh-actions-luarocks@v4
+
+      - name: Install luacheck
+        run: luarocks install luacheck
+
+      - name: Run luacheck
+        run: luacheck src scripts tests epicauth.lua example.lua
+
+      - name: Lint Rockspecs
+        run: |
+          for f in epicauth-*.rockspec; do
+            echo "Linting $f..."
+            luarocks lint "$f"
+          done
+
+      - name: Verify Bundle Parity
+        run: lua scripts/bundle.lua --check
+
   test:
+    name: Test (Lua ${{ matrix.luaVersion }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         luaVersion: ["5.1", "5.2", "5.3", "5.4", "luajit-2.1"]
 
@@ -22,34 +55,17 @@ jobs:
         with:
           luaVersion: ${{ matrix.luaVersion }}
 
-      - name: Setup LuaRocks
-        uses: leafo/gh-actions-luarocks@v4
+      - name: Run Unit & Integration Tests
+        run: lua tests/run_tests.lua
 
-      - name: Lint Rockspec
-        run: |
-          for f in epicauth-*.rockspec; do
-            echo "Linting $f..."
-            luarocks lint "$f"
-          done
-
-      - name: Test Module Loading
-        run: |
-          lua -e '
-            local EpicAuth = require("epicauth")
-            assert(type(EpicAuth.new) == "function", "EpicAuth.new is not a function")
-            assert(type(EpicAuth.EpicAuthError) == "table", "EpicAuthError is missing")
-            local app = EpicAuth.new({ name = "TestApp", ownerid = "1234567890", version = "1.0", exitOnError = false })
-            assert(type(app.getHWID) == "function", "getHWID is not a function")
-            print("Loaded EpicAuth successfully on " .. _VERSION .. ", HWID: " .. tostring(app:getHWID()))
-          '
-
-      - name: Build & Test Single-File Bundle
+      - name: Build & Verify Single-File Bundle
         run: |
           lua scripts/bundle.lua
           lua -e '
             local EpicAuth = dofile("dist/epicauth.bundle.lua")
-            assert(type(EpicAuth.new) == "function", "Bundle EpicAuth.new is not a function")
-            local app = EpicAuth.new({ name = "TestApp", ownerid = "1234567890", version = "1.0", exitOnError = false })
-            assert(type(app.getHWID) == "function", "Bundle getHWID is not a function")
-            print("Loaded EpicAuth Bundle successfully on " .. _VERSION .. ", HWID: " .. tostring(app:getHWID()))
+            assert(type(EpicAuth.new) == "function", "Bundle EpicAuth.new is missing")
+            assert(type(EpicAuth.EpicAuthError) == "table", "Bundle EpicAuthError is missing")
+            local app = EpicAuth.new({ name = "TestApp", ownerid = "1234567890", version = "1.0" })
+            assert(app.sessionid == nil, "sessionid must be encapsulated")
+            print("Verified EpicAuth bundle v" .. tostring(EpicAuth.VERSION) .. " on " .. _VERSION)
           '

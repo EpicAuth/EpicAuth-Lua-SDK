@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify, Build Bundle & Publish Release
+    runs-on: ubuntu-latest
+    env:
+      LUAROCKS_API_KEY: ${{ secrets.LUAROCKS_API_KEY }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Lua 5.4
+        uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.4"
+
+      - name: Setup LuaRocks
+        uses: leafo/gh-actions-luarocks@v4
+
+      - name: Install Lint & Upload Dependencies
+        run: |
+          luarocks install luacheck
+          luarocks install dkjson
+
+      - name: Verify Tag, Module Version, Rockspec & Bundle Parity
+        run: |
+          INIT_VERSION=$(lua -e 'local m = require("epicauth"); print(m.VERSION)')
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            VERSION="${TAG_NAME#v}"
+            if [ "$VERSION" != "$INIT_VERSION" ]; then
+              echo "Version mismatch: tag=$VERSION, EpicAuth.VERSION=$INIT_VERSION" >&2
+              exit 1
+            fi
+          else
+            VERSION="$INIT_VERSION"
+            TAG_NAME="v${VERSION}"
+          fi
+
+          ROCKSPEC="epicauth-${VERSION}-1.rockspec"
+          if [ ! -f "$ROCKSPEC" ]; then
+            echo "Expected rockspec '$ROCKSPEC' not found" >&2
+            exit 1
+          fi
+
+          ROCKSPEC_TAG=$(grep -E 'tag\s*=' "$ROCKSPEC" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ "$ROCKSPEC_TAG" != "v${VERSION}" ]; then
+            echo "Rockspec tag mismatch: expected v${VERSION}, got ${ROCKSPEC_TAG}" >&2
+            exit 1
+          fi
+
+          echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "ROCKSPEC=$ROCKSPEC" >> "$GITHUB_ENV"
+          echo "Verified version parity: $VERSION ($ROCKSPEC)"
+
+      - name: Run luacheck
+        run: luacheck src scripts tests epicauth.lua example.lua
+
+      - name: Lint Rockspec
+        run: luarocks lint "$ROCKSPEC"
+
+      - name: Build & Verify Single-File Bundle
+        run: |
+          lua scripts/bundle.lua
+          lua scripts/bundle.lua --check
+
+      - name: Run Test Suite
+        run: lua tests/run_tests.lua
+
+      - name: Package Source Archives
+        run: |
+          ARCHIVE_ZIP="epicauth-lua-sdk-${VERSION}.zip"
+          ARCHIVE_TAR="epicauth-lua-sdk-${VERSION}.tar.gz"
+          zip -r "$ARCHIVE_ZIP" epicauth.lua src/ dist/ LICENSE README.md CHANGELOG.md
+          tar -czf "$ARCHIVE_TAR" epicauth.lua src/ dist/ LICENSE README.md CHANGELOG.md
+          cp "$ARCHIVE_ZIP" epicauth-lua-sdk-source.zip
+          cp "$ARCHIVE_TAR" epicauth-lua-sdk-source.tar.gz
+
+      - name: Create GitHub Release & Attach Artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/epicauth.bundle.lua
+            epicauth-lua-sdk-${{ env.VERSION }}.zip
+            epicauth-lua-sdk-${{ env.VERSION }}.tar.gz
+            epicauth-lua-sdk-source.zip
+            epicauth-lua-sdk-source.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload to LuaRocks
+        if: startsWith(github.ref, 'refs/tags/v') && env.LUAROCKS_API_KEY != ''
+        run: |
+          echo "Uploading $ROCKSPEC to LuaRocks..."
+          luarocks upload "$ROCKSPEC" --api-key="$LUAROCKS_API_KEY"

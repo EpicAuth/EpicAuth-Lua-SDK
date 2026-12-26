@@ -8,12 +8,13 @@ source = {
 }
 
 description = {
-   summary = "Official Lua SDK for EpicAuth Authentication System",
+   summary = "Official Lua SDK for EpicAuth Authentication System (API v1.3)",
    detailed = [[
       Official Lua SDK for the EpicAuth platform (https://epicauth.cc).
-      Provides full licensing, authentication, HWID verification, secure variables,
-      file delivery, webhooks, and chat capabilities.
-      Direct port of EpicAuth-TS-SDK with 100% API parity.
+      Provides single-instance session lifecycle management, licensing,
+      authentication, HWID verification, pure-Lua RFC 8032 Ed25519 signature
+      and anti-replay verification, secure variables, file delivery, webhooks,
+      and chat capabilities across Lua 5.1-5.4, LuaJIT, Roblox, and FiveM.
    ]],
    homepage = "https://epicauth.cc",
    maintainer = "EpicAuth Team",

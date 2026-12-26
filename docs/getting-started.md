@@ -1,139 +1,113 @@
 # Getting Started with EpicAuth Lua SDK
 
-This guide walks you through setting up and using the EpicAuth Lua SDK in your application.
+This guide walks you through installing, configuring, and authenticating with the EpicAuth Lua SDK (`v1.1.0`, API v1.3) across **Lua 5.1, 5.2, 5.3, 5.4, and LuaJIT**.
+
+---
 
 ## 1. Distribution & Installation Targets
 
-EpicAuth Lua SDK supports three distinct integration approaches depending on your project type:
-
 ### Target A: LuaRocks Package Manager
-Recommended for standard Lua command-line tools, daemon services, and desktop scripts:
+Recommended for standard Lua CLI tools, daemons, and desktop applications:
 
 ```bash
 luarocks install epicauth
 ```
 
-In your scripts:
 ```lua
 local EpicAuth = require("epicauth")
 ```
-
----
 
 ### Target B: Single-File Standalone Bundle (`epicauth.bundle.lua`)
-Recommended for embedded game engines (**Roblox**, **FiveM**, **GameGuardian**), sandboxed plugins, or zero-dependency distributions where installing packages or bundling multiple directories is prohibited or impractical.
+Recommended for embedded runtimes, game engines (**Roblox**, **FiveM**, **GameGuardian**), and strict sandboxes without LuaRocks:
 
-1. Download `epicauth.bundle.lua` from GitHub Releases (or generate it using `lua scripts/bundle.lua`).
-2. Load it directly into your script:
-
-```lua
--- Method 1: dofile (recommended for single-file scripts & local runtimes)
-local EpicAuth = dofile("epicauth.bundle.lua")
-
--- Method 2: loadfile (evaluated chunk)
-local EpicAuth = loadfile("epicauth.bundle.lua")()
-
--- Method 3: require (when placed inside package.path)
-local EpicAuth = require("epicauth.bundle")
-```
-
-*Note: The bundle incorporates an internal fallback module registry so submodules (`epicauth.client`, `epicauth.crypto`, etc.) resolve properly even in locked-down sandboxes where `package.preload` or `package.loaded` are disabled.*
-
----
+1. **Local file**: Download `epicauth.bundle.lua` from [GitHub Releases](https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases) (or build from source with `lua scripts/bundle.lua`) and load it with `dofile("epicauth.bundle.lua")`.
+2. **In-memory remote download (no file paths needed)**: Download directly from `https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases/latest/download/epicauth.bundle.lua` and execute `(loadstring or load)(body)()` — see [Remote Bundle Loading](remote-bundle-loading.md) for Roblox, FiveM, and GameGuardian examples.
 
 ### Target C: Multi-File Source Integration (Vendoring)
-If you prefer direct source integration without LuaRocks, copy `epicauth.lua` and the `src/` directory into your project structure:
-
-```text
-my_project/
-├── epicauth.lua
-├── src/
-│   └── epicauth/
-│       ├── init.lua
-│       ├── client.lua
-│       ├── crypto.lua
-│       ├── errors.lua
-│       ├── http.lua
-│       ├── hwid.lua
-│       └── json.lua
-└── main.lua
-```
-
-In your scripts:
-```lua
-package.path = "./?.lua;./src/?.lua;./src/?/init.lua;" .. package.path
-local EpicAuth = require("epicauth")
-```
+Copy `epicauth.lua` and `src/epicauth/` into your project and ensure `package.path` includes `./?.lua;./src/?.lua;./src/?/init.lua;`.
 
 ---
 
-## 2. Configuration Options
+## 2. Copy Your Dashboard Snippet
 
-Pass your application credentials from the [EpicAuth Dashboard](https://epicauth.cc/app/) to `EpicAuth.new()`:
+Retrieve your application initialization snippet directly from the EpicAuth Dashboard at **https://epicauth.cc/app**:
+
+- **App Name (`name`)**: Manage Applications -> Application Name
+- **Owner ID (`ownerid`)**: Account Settings -> OwnerID (10 characters)
+- **Version (`version`)**: Configured application version (e.g., `"1.0"`)
 
 ```lua
-local EpicAuth = require("epicauth")
-
 local app = EpicAuth.new({
-    name = "MyAppName",       -- Application Name (required)
-    ownerid = "YOUR_OWNER_ID", -- Account Owner ID (10 chars, required)
-    version = "1.0",           -- Application Version (required)
-    hash_to_check = "",        -- Optional: Release hash check
-    url = "https://epicauth.cc/api/1.3/", -- Optional: API endpoint
-    path = nil,                -- Optional: Path to read session token from file
-    exitOnError = true,        -- Optional: Exit process on failure (default: true)
-    loggingEnabled = false,    -- Optional: Audit logs in ~/.epicauth/logs (default: false)
-    hwid = nil,                -- Optional: Manual hardware ID override
-    http_handler = nil         -- Optional: Custom HTTP transport function
+    name = "YOUR_APP_NAME",
+    ownerid = "YOUR_OWNER_ID",
+    version = "1.0",
+    exitOnError = false -- recommended for game servers/sandboxes
 })
 ```
 
 ---
 
-## 3. Initialization Lifecycle
+## 3. Single-Instance Initialization
 
-Call `init()` **once** at the start of your program before calling any other EpicAuth method:
-
-```lua
-app:init()
-```
-
-If `exitOnError = true` (default), any initialization failure (e.g., outdated app version, invalid credentials) will print an error message and terminate the process with exit code 1.
-
-If `exitOnError = false`, failures raise an `EpicAuthError` that can be handled using `pcall`:
+Construct **one** `EpicAuth` instance per EpicAuth application at startup, call `app:init()` **once**, and reuse that same instance for all subsequent calls:
 
 ```lua
+local EpicAuth = require("epicauth")
+local EpicAuthError = EpicAuth.EpicAuthError
+
+-- Paste your snippet from https://epicauth.cc/app
+local app = EpicAuth.new({
+    name = "YOUR_APP_NAME",
+    ownerid = "YOUR_OWNER_ID",
+    version = "1.0",
+    exitOnError = false -- recommended for game servers/sandboxes
+})
+
 local ok, err = pcall(function()
     app:init()
 end)
 
 if not ok then
-    print("Initialization failed:", err.message)
+    if EpicAuthError.is(err, EpicAuth.Errors.OUTDATED_VERSION) then
+        print("Update required:", err.download_url or err.message)
+    else
+        print("Initialization failed:", tostring(err))
+    end
     return
 end
 ```
 
+By default, `exitOnError = false`, so failures raise structured `EpicAuthError` objects instead of terminating the host process. Pass `exitOnError = true` if you want CLI scripts to exit on error automatically.
+
 ---
 
-## 4. Basic Authentication Flow
+## 4. Basic Authentication Flows
 
-### License Key Only
-Most licensing workflows only require validating a license key:
-
+### License Key Authentication
 ```lua
-app:license({ license = "YOUR-LICENSE-KEY" })
+app:license({ license = "USER_LICENSE_KEY" })
 
-print("Logged in as:", app.user_data.username)
-print("Subscription:", app.user_data.subscription)
-print("Expiry Unix:", app.user_data.expires)
+local user = app:get_user_data()
+print("Logged in as:", user.username)
+print("Subscription:", user.subscription)
+print("Expires (Unix):", user.expires)
 ```
 
-### Username and Password
+### Username & Password Login
 ```lua
 app:login({
     username = "john_doe",
-    password = "secret_password"
+    password = "secret_password",
+    code = nil, -- optional 2FA code
 })
 
-print("Welcome back:", app.user_data.username)
+local user = app:get_user_data()
+print("Welcome back:", user.username)
 ```
+
+### Clean Shutdown
+```lua
+app:logout()
+```
+
+See [Remote Bundle Loading](remote-bundle-loading.md), [Session Lifecycle](session-lifecycle.md), and [API Reference](api-reference.md) for full details.
