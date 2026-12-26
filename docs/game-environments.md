@@ -1,6 +1,6 @@
 # Game Engine & Environment Guides
 
-EpicAuth Lua SDK automatically detects and adapts to game engine sandboxes without requiring external C libraries. You can use the single-file bundle (`epicauth.bundle.lua`) or the multi-file source.
+EpicAuth Lua SDK automatically detects and adapts to game engine sandboxes without requiring external C libraries. You can use the single-file bundle (`epicauth.bundle.lua`) locally, or **download and load it directly in memory from GitHub Releases** without placing any files on disk — see [Remote Bundle Loading](remote-bundle-loading.md).
 
 ---
 
@@ -88,7 +88,7 @@ CreateThread(function()
         return
     end
 
-    print("^2[EpicAuth] Successfully connected. Session ID: " .. tostring(app.sessionid) .. "^0")
+    print("^2[EpicAuth] Successfully connected: " .. tostring(app) .. "^0")
 end)
 
 -- Command to verify key
@@ -141,23 +141,9 @@ local ok, res = pcall(function()
 end)
 
 if ok then
-    gg.toast("License verified! Welcome " .. app.user_data.username)
+    gg.toast("License verified! Welcome " .. app:get_user_data().username)
 else
     gg.alert("Verification failed: " .. tostring(res))
-    os.exit()
-end
-```
-end
-
-local ok, err = pcall(function()
-    return app:license({ license = prompt[1] })
-end)
-
-if ok then
-    gg.toast("License verified! Welcome " .. app.user_data.username)
-    -- Launch script features
-else
-    gg.alert("Invalid Key: " .. tostring(err))
     os.exit()
 end
 ```

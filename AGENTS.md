@@ -8,7 +8,7 @@ This document defines strict rules for AI coding assistants (Cursor, Antigravity
 
 **NEVER silently hardcode fake or placeholder credentials and present the integration as ready-to-run.**
 
-Before generating final working integration code, you **MUST ask the user** for their EpicAuth application credentials from **https://epicauth.cc/app**:
+Before generating final working integration code, you **MUST ask the user** for their EpicAuth application snippet / credentials from **https://epicauth.cc/app**:
 
 1. **`name`** — Application Name
 2. **`ownerid`** — Account Owner ID (10-character ID; exact option key is `ownerid`, **not** `owner_id`)
@@ -17,26 +17,33 @@ Before generating final working integration code, you **MUST ask the user** for 
 
 *(Note: EpicAuth API v1.3 used by this Lua SDK does **not** require a `secret` field.)*
 
-If the user has not provided real credentials yet, you may show a structural skeleton reading from `EPICAUTH_*` environment variables accompanied by an explicit note asking them to supply their real values from **https://epicauth.cc/app**, but never present it as ready-to-run without asking first.
+Users copy their app initialization snippet directly from the EpicAuth Dashboard (**https://epicauth.cc/app**) in this exact format:
 
-Direct the user to obtain these values from the EpicAuth Dashboard:
+```lua
+local app = EpicAuth.new({
+    name = "YOUR_APP_NAME",
+    ownerid = "YOUR_OWNER_ID",
+    version = "1.0",
+    exitOnError = false -- recommended for game servers/sandboxes
+})
+```
 
-> **https://epicauth.cc/app**
-> - **App Name (`name`)**: Manage Applications -> Application Name
-> - **Owner ID (`ownerid`)**: Account Settings -> OwnerID
-> - **Version (`version`)**: Your application's configured version (e.g., `"1.0"`)
-
-### Credential Storage Best Practice
-
-- **Prefer `EPICAUTH_*` environment variables** via `os.getenv(...)` (in standard Lua/LuaJIT/FiveM server runtimes) rather than committing credentials to source control:
-  - App config: `EPICAUTH_APP_NAME`, `EPICAUTH_OWNER_ID`, `EPICAUTH_APP_VERSION`
-  - Auth inputs: `EPICAUTH_LICENSE` (license flows), or `EPICAUTH_USERNAME` / `EPICAUTH_PASSWORD` / `EPICAUTH_2FA_CODE` (login flows)
-- Ensure `.env` is listed in `.gitignore`.
-- In sandboxed game runtimes without `os.getenv` (e.g. Roblox), load credentials from a server-only configuration module (never from client-replicated scripts).
+- Pass `name`, `ownerid`, and `version` directly in `EpicAuth.new({ ... })` — **do not force the user to wrap them in `os.getenv(...)`**, because these are static client application identifiers copied from the dashboard and `os.getenv` is unavailable in most game sandboxes (Roblox, FiveM client, GameGuardian, etc.).
+- Ask the user to paste their real dashboard snippet or values from **https://epicauth.cc/app** before presenting code as ready-to-run.
 
 ---
 
-## 2. Mandatory Rule: Single-Instance Session Lifecycle
+## 2. Choose the Right Loader (Including In-Memory Remote Bundle)
+
+- **Game engines / sandboxes without local file paths (but with HTTP download access)**: Download `epicauth.bundle.lua` directly from GitHub Releases and load it in memory — see [docs/remote-bundle-loading.md](docs/remote-bundle-loading.md):
+  - Latest URL: `https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases/latest/download/epicauth.bundle.lua`
+  - Pinned URL: `https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases/download/v1.1.0/epicauth.bundle.lua`
+- **Local single-file bundle**: `local EpicAuth = dofile("epicauth.bundle.lua")`
+- **LuaRocks / standard Lua**: `local EpicAuth = require("epicauth")`
+
+---
+
+## 3. Mandatory Rule: Single-Instance Session Lifecycle
 
 `EpicAuth` encapsulates server-side session state (`session_id`, `initialized`, `user_data`, `app_data`) privately inside each client instance.
 
@@ -48,15 +55,16 @@ Direct the user to obtain these values from the EpicAuth Dashboard:
 
 ---
 
-## 3. Verified Lua API Quick-Check (Avoid Common Hallucinations)
+## 4. Verified Lua API Quick-Check (Avoid Common Hallucinations)
 
 Always verify your generated Lua code against these exact names and behaviors:
 
 | Concept | Correct Lua API | Common Mistake to Avoid |
 |---|---|---|
 | Standard loader | `local EpicAuth = require("epicauth")` | `require("epic_auth")` |
-| Sandbox / bundle loader | `local EpicAuth = dofile("epicauth.bundle.lua")` | Running `luarocks` inside Roblox/FiveM/GameGuardian |
-| Client construction | `EpicAuth.new({ name = ..., ownerid = ..., version = ... })` | Using `owner_id` or passing `secret` |
+| Local bundle loader | `local EpicAuth = dofile("epicauth.bundle.lua")` | Running `luarocks` inside Roblox/FiveM/GameGuardian |
+| Remote in-memory bundle | Download `releases/latest/download/epicauth.bundle.lua` and run `(loadstring or load)(body)()` | Re-downloading inside callbacks/loops |
+| Client construction | `EpicAuth.new({ name = "...", ownerid = "...", version = "1.0", exitOnError = false })` | Using `owner_id`, passing `secret`, or forcing `os.getenv` |
 | Initialize session | `app:init()` | Calling `init()` before every request or twice without `logout()` |
 | Reading user data | `local user = app:get_user_data()` or `app.user_data` (defensive snapshot) | Expecting mutations to `user` to mutate internal client state |
 | Reading app stats | `local stats = app:get_app_data()` or `app.app_data` (defensive snapshot) | Treating `app.app_data` as mutable internal state |
@@ -67,18 +75,18 @@ Always verify your generated Lua code against these exact names and behaviors:
 
 ---
 
-## 4. Reference Integration Template
+## 5. Reference Integration Template
 
 ```lua
-local EpicAuth = require("epicauth") -- or dofile("epicauth.bundle.lua")
+local EpicAuth = require("epicauth") -- or dofile("epicauth.bundle.lua"), or load from GitHub Releases latest URL
 local EpicAuthError = EpicAuth.EpicAuthError
 
--- Ask the user for real credentials from https://epicauth.cc/app
--- and prefer EPICAUTH_* environment variables where available.
+-- Replace with the snippet copied from https://epicauth.cc/app
 local app = EpicAuth.new({
-    name = assert(os.getenv("EPICAUTH_APP_NAME"), "Set EPICAUTH_APP_NAME"),
-    ownerid = assert(os.getenv("EPICAUTH_OWNER_ID"), "Set EPICAUTH_OWNER_ID"),
-    version = assert(os.getenv("EPICAUTH_APP_VERSION"), "Set EPICAUTH_APP_VERSION"),
+    name = "YOUR_APP_NAME",
+    ownerid = "YOUR_OWNER_ID",
+    version = "1.0",
+    exitOnError = false -- recommended for game servers/sandboxes
 })
 
 -- 1. Initialize once at startup
@@ -95,8 +103,7 @@ if not ok then
 end
 
 -- 2. Authenticate on the same instance (never pass session_id manually)
-local license_key = assert(os.getenv("EPICAUTH_LICENSE"), "Set EPICAUTH_LICENSE")
-app:license({ license = license_key })
+app:license({ license = "USER_LICENSE_KEY" })
 
 local user = app:get_user_data()
 print(string.format("Logged in as %s (subscription: %s)", user.username, user.subscription))
@@ -107,4 +114,4 @@ print("Session valid:", valid)
 app:logout()
 ```
 
-For full details, see [docs/getting-started.md](docs/getting-started.md), [docs/session-lifecycle.md](docs/session-lifecycle.md), and [docs/api-reference.md](docs/api-reference.md).
+For full details, see [docs/getting-started.md](docs/getting-started.md), [docs/remote-bundle-loading.md](docs/remote-bundle-loading.md), [docs/session-lifecycle.md](docs/session-lifecycle.md), and [docs/api-reference.md](docs/api-reference.md).

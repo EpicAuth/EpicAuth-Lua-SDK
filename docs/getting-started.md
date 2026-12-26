@@ -20,40 +20,29 @@ local EpicAuth = require("epicauth")
 ### Target B: Single-File Standalone Bundle (`epicauth.bundle.lua`)
 Recommended for embedded runtimes, game engines (**Roblox**, **FiveM**, **GameGuardian**), and strict sandboxes without LuaRocks:
 
-1. Download `epicauth.bundle.lua` from [GitHub Releases](https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases) (or build from source with `lua scripts/bundle.lua`).
-2. Load it directly:
-
-```lua
--- Option 1: Direct file execution
-local EpicAuth = dofile("epicauth.bundle.lua")
-
--- Option 2: Evaluated chunk
-local EpicAuth = loadfile("epicauth.bundle.lua")()
-
--- Option 3: Standard require (when on package.path)
-local EpicAuth = require("epicauth.bundle")
-```
+1. **Local file**: Download `epicauth.bundle.lua` from [GitHub Releases](https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases) (or build from source with `lua scripts/bundle.lua`) and load it with `dofile("epicauth.bundle.lua")`.
+2. **In-memory remote download (no file paths needed)**: Download directly from `https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases/latest/download/epicauth.bundle.lua` and execute `(loadstring or load)(body)()` — see [Remote Bundle Loading](remote-bundle-loading.md) for Roblox, FiveM, and GameGuardian examples.
 
 ### Target C: Multi-File Source Integration (Vendoring)
 Copy `epicauth.lua` and `src/epicauth/` into your project and ensure `package.path` includes `./?.lua;./src/?.lua;./src/?/init.lua;`.
 
 ---
 
-## 2. Obtain Your Credentials
+## 2. Copy Your Dashboard Snippet
 
-Retrieve your application credentials from the EpicAuth Dashboard at **https://epicauth.cc/app**:
+Retrieve your application initialization snippet directly from the EpicAuth Dashboard at **https://epicauth.cc/app**:
 
 - **App Name (`name`)**: Manage Applications -> Application Name
 - **Owner ID (`ownerid`)**: Account Settings -> OwnerID (10 characters)
 - **Version (`version`)**: Configured application version (e.g., `"1.0"`)
 
-Store them in environment variables rather than hardcoding them in source control:
-
-```bash
-export EPICAUTH_APP_NAME="YourAppName"
-export EPICAUTH_OWNER_ID="YOUR_OWNER_ID"
-export EPICAUTH_APP_VERSION="1.0"
-export EPICAUTH_LICENSE="YOUR-LICENSE-KEY"
+```lua
+local app = EpicAuth.new({
+    name = "YOUR_APP_NAME",
+    ownerid = "YOUR_OWNER_ID",
+    version = "1.0",
+    exitOnError = false -- recommended for game servers/sandboxes
+})
 ```
 
 ---
@@ -66,10 +55,12 @@ Construct **one** `EpicAuth` instance per EpicAuth application at startup, call 
 local EpicAuth = require("epicauth")
 local EpicAuthError = EpicAuth.EpicAuthError
 
+-- Paste your snippet from https://epicauth.cc/app
 local app = EpicAuth.new({
-    name = assert(os.getenv("EPICAUTH_APP_NAME"), "Set EPICAUTH_APP_NAME"),
-    ownerid = assert(os.getenv("EPICAUTH_OWNER_ID"), "Set EPICAUTH_OWNER_ID"),
-    version = assert(os.getenv("EPICAUTH_APP_VERSION"), "Set EPICAUTH_APP_VERSION"),
+    name = "YOUR_APP_NAME",
+    ownerid = "YOUR_OWNER_ID",
+    version = "1.0",
+    exitOnError = false -- recommended for game servers/sandboxes
 })
 
 local ok, err = pcall(function()
@@ -94,7 +85,7 @@ By default, `exitOnError = false`, so failures raise structured `EpicAuthError` 
 
 ### License Key Authentication
 ```lua
-app:license({ license = assert(os.getenv("EPICAUTH_LICENSE")) })
+app:license({ license = "USER_LICENSE_KEY" })
 
 local user = app:get_user_data()
 print("Logged in as:", user.username)
@@ -105,9 +96,9 @@ print("Expires (Unix):", user.expires)
 ### Username & Password Login
 ```lua
 app:login({
-    username = assert(os.getenv("EPICAUTH_USERNAME")),
-    password = assert(os.getenv("EPICAUTH_PASSWORD")),
-    code = os.getenv("EPICAUTH_2FA_CODE"), -- optional 2FA code
+    username = "john_doe",
+    password = "secret_password",
+    code = nil, -- optional 2FA code
 })
 
 local user = app:get_user_data()
@@ -119,4 +110,4 @@ print("Welcome back:", user.username)
 app:logout()
 ```
 
-See [Session Lifecycle](session-lifecycle.md) and [API Reference](api-reference.md) for full details.
+See [Remote Bundle Loading](remote-bundle-loading.md), [Session Lifecycle](session-lifecycle.md), and [API Reference](api-reference.md) for full details.

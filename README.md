@@ -28,14 +28,15 @@ local EpicAuth = require("epicauth")
 ```
 
 ### 2. Single-File Standalone Bundle (`epicauth.bundle.lua`)
-For embedded runtimes, game engines (**Roblox**, **FiveM**, **GameGuardian**), or sandboxes without LuaRocks. Download `epicauth.bundle.lua` from [GitHub Releases](https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases) or build from source with `lua scripts/bundle.lua`:
+For embedded runtimes, game engines (**Roblox**, **FiveM**, **GameGuardian**), or sandboxes without LuaRocks. Download `epicauth.bundle.lua` from [GitHub Releases](https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases) (or load it directly in memory from the `latest` release URL — see [Remote Bundle Loading](docs/remote-bundle-loading.md)):
 
 ```lua
--- Direct file execution (recommended for sandboxes/scripts)
+-- Direct file execution (local bundle)
 local EpicAuth = dofile("epicauth.bundle.lua")
 
--- Evaluated chunk
-local EpicAuth = loadfile("epicauth.bundle.lua")()
+-- In-memory remote load (game sandboxes without local file paths)
+-- URL: https://github.com/EpicAuth/EpicAuth-Lua-SDK/releases/latest/download/epicauth.bundle.lua
+local EpicAuth = assert((loadstring or load)(http_get(BUNDLE_URL), "epicauth.bundle.lua"))()
 
 -- Standard require (when on package.path)
 local EpicAuth = require("epicauth.bundle")
@@ -48,17 +49,18 @@ Copy `epicauth.lua` and `src/` into your project and add `./?.lua;./src/?.lua;./
 
 ## Quick Start
 
-Retrieve `name`, `ownerid`, and `version` from **https://epicauth.cc/app** and prefer storing them in `EPICAUTH_*` environment variables:
+Copy your application initialization snippet directly from **https://epicauth.cc/app**:
 
 ```lua
 local EpicAuth = require("epicauth")
 local EpicAuthError = EpicAuth.EpicAuthError
 
--- Construct ONCE per EpicAuth app
+-- Construct ONCE per EpicAuth app (paste your snippet from https://epicauth.cc/app)
 local app = EpicAuth.new({
-    name = assert(os.getenv("EPICAUTH_APP_NAME"), "Set EPICAUTH_APP_NAME"),
-    ownerid = assert(os.getenv("EPICAUTH_OWNER_ID"), "Set EPICAUTH_OWNER_ID"),
-    version = assert(os.getenv("EPICAUTH_APP_VERSION"), "Set EPICAUTH_APP_VERSION"),
+    name = "YOUR_APP_NAME",
+    ownerid = "YOUR_OWNER_ID",
+    version = "1.0",
+    exitOnError = false -- recommended for game servers/sandboxes
 })
 
 -- Initialize ONCE at startup
@@ -75,7 +77,7 @@ if not ok then
 end
 
 -- Authenticate on the same instance (session_id is managed automatically)
-app:license({ license = assert(os.getenv("EPICAUTH_LICENSE"), "Set EPICAUTH_LICENSE") })
+app:license({ license = "USER_LICENSE_KEY" })
 
 local user = app:get_user_data()
 print(string.format("Logged in as %s (%s)", user.username, user.subscription))
@@ -138,6 +140,7 @@ luarocks lint epicauth-1.1.0-1.rockspec
 ## Documentation
 
 - [Getting Started](docs/getting-started.md)
+- [Remote Bundle Loading (In-Memory / Game Sandboxes)](docs/remote-bundle-loading.md)
 - [Session Lifecycle & Encapsulation](docs/session-lifecycle.md)
 - [API Reference](docs/api-reference.md)
 - [Security & Integrity Model](docs/security.md)

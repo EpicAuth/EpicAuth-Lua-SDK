@@ -19,9 +19,10 @@ USAGE MODES:
 
 INITIALIZATION:
   local app = EpicAuth.new({
-      name = os.getenv("EPICAUTH_APP_NAME"),
-      ownerid = os.getenv("EPICAUTH_OWNER_ID"),
-      version = os.getenv("EPICAUTH_APP_VERSION"),
+      name = "YOUR_APP_NAME",
+      ownerid = "YOUR_OWNER_ID",
+      version = "1.0",
+      exitOnError = false -- recommended for game servers/sandboxes
   })
   app:init()
 ================================================================================
