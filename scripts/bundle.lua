@@ -4,7 +4,7 @@
 -- Bundles src/epicauth/* modules into a zero-dependency distribution file.
 --
 -- Usage:
---   lua scripts/bundle.lua [--output <path>] [--no-verify]
+--   lua scripts/bundle.lua [--output <path>] [--no-verify] [--check]
 -- ==============================================================================
 
 local MODULE_DEFS = {
@@ -51,39 +51,16 @@ local function write_file(filepath, content)
 end
 
 local function get_version()
-    local ok, p = pcall(io.popen, 'ls epicauth-*.rockspec 2>/dev/null || dir /b epicauth-*.rockspec 2>nul')
-    local rockspec_file = nil
-    if ok and p then
-        for line in p:lines() do
-            local clean = line:gsub("%s+$", "")
-            if clean:find("^epicauth%-[%d%.]+%-%d+%.rockspec$") then
-                rockspec_file = clean
-                break
-            end
-        end
-        p:close()
+    local init_src = read_file("src/epicauth/init.lua")
+    local init_ver = init_src:match('EpicAuth%.VERSION%s*=%s*"([%d%.]+)"')
+    if init_ver then
+        return init_ver
     end
-
-    if rockspec_file then
-        local content = read_file(rockspec_file)
-        local ver = content:match('version%s*=%s*"([%d%.]+)%-%d+"')
-        if ver then return ver end
-    end
-
-    local f = io.open("epicauth-1.0.3-1.rockspec", "r")
-    if f then
-        local c = f:read("*a")
-        f:close()
-        local ver = c:match('version%s*=%s*"([%d%.]+)%-%d+"')
-        if ver then return ver end
-    end
-
-    return "1.0.3"
+    error("Could not extract EpicAuth.VERSION from src/epicauth/init.lua")
 end
 
-local function build_bundle(output_path)
+local function generate_bundle_content()
     local version = get_version()
-    print(string.format("[EpicAuth Bundler] Packaging SDK v%s into '%s'...", version, output_path))
 
     local out = {}
     local function append(str)
@@ -111,10 +88,9 @@ local function build_bundle(output_path)
     append("\n")
     append("INITIALIZATION:\n")
     append("  local app = EpicAuth.new({\n")
-    append('      name = "YourApplicationName",\n')
-    append('      ownerid = "YOUR_OWNER_ID",\n')
-    append('      version = "1.0",\n')
-    append("      exitOnError = false -- recommended for game servers/sandboxes\n")
+    append('      name = os.getenv("EPICAUTH_APP_NAME"),\n')
+    append('      ownerid = os.getenv("EPICAUTH_OWNER_ID"),\n')
+    append('      version = os.getenv("EPICAUTH_APP_VERSION"),\n')
     append("  })\n")
     append("  app:init()\n")
     append("================================================================================\n")
@@ -175,13 +151,15 @@ local function build_bundle(output_path)
     append("    end\n\n")
 
     for _, mod in ipairs(MODULE_DEFS) do
-        local raw = read_file(mod.path)
+        local raw = read_file(mod.path):gsub("\r\n", "\n")
         append("    ----------------------------------------------------------------------------\n")
         append(string.format("    -- Module: %s (%s)\n", mod.name, mod.path))
         append("    ----------------------------------------------------------------------------\n")
         append(string.format('    _modules["%s"] = function(require, _LOADED)\n', mod.name))
         append(raw)
-        if raw:sub(-1) ~= "\n" then append("\n") end
+        if raw:sub(-1) ~= "\n" then
+            append("\n")
+        end
         append("    end\n\n")
     end
 
@@ -189,14 +167,12 @@ local function build_bundle(output_path)
     append('    return _custom_require("epicauth.init")\n')
     append("end)(...)\n")
 
-    local bundle_content = table.concat(out)
-    write_file(output_path, bundle_content)
-    print(string.format("[EpicAuth Bundler] Successfully wrote %d bytes (%d modules) to '%s'", #bundle_content, #MODULE_DEFS, output_path))
-    return output_path
+    return table.concat(out), version
 end
 
 local output_target = "dist/epicauth.bundle.lua"
 local do_verify = true
+local check_only = false
 
 local i = 1
 local arg_list = arg or {}
@@ -206,15 +182,39 @@ while i <= #arg_list do
         i = i + 1
     elseif arg_list[i] == "--no-verify" then
         do_verify = false
+    elseif arg_list[i] == "--check" then
+        check_only = true
     end
     i = i + 1
 end
 
-local target_file = build_bundle(output_target)
+local bundle_content, version = generate_bundle_content()
+
+if check_only then
+    local existing = read_file(output_target):gsub("\r\n", "\n")
+    if existing ~= bundle_content then
+        io.stderr:write(string.format(
+            "[EpicAuth Bundler] ERROR: '%s' is out of date with src/epicauth/*.lua. Run 'lua scripts/bundle.lua'.\n",
+            output_target
+        ))
+        os.exit(1)
+    end
+    print(string.format("[EpicAuth Bundler] '%s' is up to date (v%s).", output_target, version))
+    os.exit(0)
+end
+
+print(string.format("[EpicAuth Bundler] Packaging SDK v%s into '%s'...", version, output_target))
+write_file(output_target, bundle_content)
+print(string.format(
+    "[EpicAuth Bundler] Successfully wrote %d bytes (%d modules) to '%s'",
+    #bundle_content,
+    #MODULE_DEFS,
+    output_target
+))
 
 if do_verify and type(loadfile) == "function" then
     print("[EpicAuth Bundler] Verifying bundle integrity...")
-    local chunk, err = loadfile(target_file)
+    local chunk, err = loadfile(output_target)
     if not chunk then
         error("Bundle syntax validation failed: " .. tostring(err))
     end
@@ -225,5 +225,8 @@ if do_verify and type(loadfile) == "function" then
     if type(EpicAuth.new) ~= "function" then
         error("Bundle export validation failed: EpicAuth.new is missing")
     end
-    print("[EpicAuth Bundler] Bundle verified successfully! Exports EpicAuth.")
+    if EpicAuth.VERSION ~= version then
+        error("Bundle version mismatch: expected " .. version .. ", got " .. tostring(EpicAuth.VERSION))
+    end
+    print(string.format("[EpicAuth Bundler] Bundle verified successfully! Exports EpicAuth v%s.", version))
 end

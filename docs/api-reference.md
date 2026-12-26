@@ -1,194 +1,124 @@
 # EpicAuth Lua SDK - API Reference
 
-Comprehensive reference for all methods and properties available in `EpicAuth`.
+Complete reference for `EpicAuth` (`v1.1.0`, API v1.3). Canonical method names use `snake_case`; legacy `v1.0.x` `camelCase` aliases are preserved for backward compatibility.
 
 ---
 
 ## Constructor
 
-### `EpicAuth.new(options)`
-Creates and configures a new `EpicAuth` client instance.
+### `EpicAuth.new(options)` / `EpicAuth(options)`
 
-#### Options Table:
-| Parameter | Type | Required | Default | Description |
+Creates a new uninitialized `EpicAuth` client instance. Create **one** instance per EpicAuth application and reuse it across your program.
+
+| Option | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `name` | `string` | **Yes** | — | Dashboard Application Name. |
+| `name` | `string` | **Yes** | — | Dashboard Application Name (from https://epicauth.cc/app). |
 | `ownerid` | `string` | **Yes** | — | 10-character Account Owner ID. |
-| `version` | `string` | **Yes** | — | Application Version (e.g., `"1.0"`). |
-| `hash_to_check` | `string` | No | `nil` | Expected binary sha256 hash. |
-| `url` | `string` | No | `"https://epicauth.cc/api/1.3/"` | API endpoint URL. |
-| `path` | `string` | No | `nil` | Path to session token file. |
-| `exitOnError` | `boolean` | No | `true` | Exit process on error (set `false` in game servers). |
-| `loggingEnabled` | `boolean` | No | `false` | Enable local disk logs in `~/.epicauth/logs/`. |
-| `hwid` | `string \| function` | No | `nil` | Custom HWID string or provider callback `fn() -> string`. |
-| `hwid_handler` | `function` | No | `nil` | Custom HWID provider callback (alias). |
-| `http_handler` | `function` | No | `nil` | Custom HTTP transport adapter `fn(url, headers, body)`. |
+| `version` | `string` | **Yes** | — | Application version (e.g., `"1.0"`). |
+| `hash_to_check` | `string` | No | `nil` | Optional release hash checked against dashboard integrity settings. |
+| `url` / `base_url` | `string` | No | `"https://epicauth.cc/api/1.3/"` | API endpoint URL (`http://` or `https://`). |
+| `path` / `token_path` | `string` | No | `nil` | File path to read a session token from (SHA-256 hashed automatically). |
+| `public_key` | `string` | No | Official EpicAuth Ed25519 key | Hex-encoded 32-byte Ed25519 public key for response verification. |
+| `exitOnError` / `exit_on_error` | `boolean` | No | `false` | When `true`, prints errors to `stderr` and calls `os.exit(1)`. When `false`, raises structured `EpicAuthError`. |
+| `loggingEnabled` / `logging_enabled` | `boolean` | No | `false` | Writes redacted audit logs to `~/.epicauth/logs/`. |
+| `hwid` / `custom_hwid` / `hwid_handler` | `string \| function` | No | `nil` | Custom HWID string or callback `fn() -> string`. |
+| `http_handler` / `transport` | `function` | No | `nil` | Custom HTTP adapter `fn(url, headers, body)` or `fn(req_table)`. |
+| `clock` / `now` | `function` | No | `os.time` | Custom UTC Unix timestamp provider (useful for deterministic tests). |
 
 ---
 
-## Properties
+## Encapsulated Properties & State Accessors
 
-| Property | Type | Description |
+Direct assignment to client properties raises `EpicAuthError[IMMUTABLE_STATE]`. `session_id` is strictly private (`app.sessionid` and `app.session_id` always return `nil`).
+
+| Accessor | Returns | Description |
 | :--- | :--- | :--- |
-| `name` | `string` | Application name. |
-| `ownerid` | `string` | 10-character Account Owner ID. |
-| `version` | `string` | Application version. |
-| `sessionid` | `string \| nil` | Active session ID returned by `init()`. |
-| `initialized` | `boolean` | `true` once `init()` succeeds. |
-| `user_data` | `table \| nil` | Authenticated user profile data. |
-| `app_data` | `table \| nil` | Application statistics from `init()` or `fetchStats()`. |
+| `app.name`, `app.ownerid`, `app.version`, `app.url` | `string` | Read-only client configuration values. |
+| `app:is_initialized()` / `app.initialized` | `boolean` | `true` once `init()` succeeds and before `logout()`. |
+| `app:is_authenticated()` | `boolean` | `true` once a user is authenticated via `license`, `login`, or `register`. |
+| `app:check_init()` *(alias: `checkinit`)* | `true` | Returns `true` if initialized; otherwise raises `EpicAuthError[NOT_INITIALIZED]`. |
+| `app:get_user_data()` / `app.user_data` | `table \| nil` | Defensive deep-cloned snapshot of the authenticated user's profile. |
+| `app:get_app_data()` / `app.app_data` | `table \| nil` | Defensive cloned snapshot of cached app statistics (supports both `numUsers`/`num_users`, `numKeys`/`num_keys`, `onlineUsers`/`online_users`). |
+| `app:debug_info()` | `table` | Safe redacted diagnostics table (`session_id = "[REDACTED]"`). |
+| `tostring(app)` | `string` | Safe redacted summary string without `session_id` or tokens. |
 
 ---
 
-## Authentication Methods
+## Session Lifecycle & Authentication
 
 ### `app:init()`
-Initializes session with the server and validates application state.
-- **Parameters**: None.
-- **Returns**: `boolean, table` on success.
-- **Throws**: `EpicAuthError` if `exitOnError = false` and initialization fails.
+Initializes the session with EpicAuth and stores the private `session_id`. Calling `init()` twice without `logout()` raises `EpicAuthError[ALREADY_INITIALIZED]`.
+- **Returns**: `true, response_table`
 
-### `app:license(options)`
-Authenticates using a license key.
-- **Parameters**:
-  - `options.license` (`string`): License key.
-  - `options.code` (`string`, optional): 2FA verification code.
-  - `options.hwid` (`string`, optional): Custom hardware identifier.
-- **Returns**: `boolean, table`.
+### `app:license(options_or_key, code?, hwid?)`
+Authenticates using a license key (`{ license = ..., code = ..., hwid = ... }` or positional args).
+- **Returns**: `true, response_table`
 
-### `app:login(options)`
-Logs in with existing username and password credentials.
-- **Parameters**:
-  - `options.username` (`string`): Username.
-  - `options.password` (`string`): Password.
-  - `options.code` (`string`, optional): 2FA code.
-  - `options.hwid` (`string`, optional): Custom hardware identifier.
-- **Returns**: `boolean, table`.
+### `app:login(options_or_username, password?, code?, hwid?)`
+Authenticates with username and password (`{ username = ..., password = ..., code = ..., hwid = ... }` or positional args).
+- **Returns**: `true, response_table`
 
-### `app:register(options)`
+### `app:register(options_or_username, password?, license?, hwid?)`
 Registers a new user account with a license key.
-- **Parameters**:
-  - `options.username` (`string`): Desired username.
-  - `options.password` (`string`): Desired password.
-  - `options.license` (`string`): Unused license key.
-  - `options.hwid` (`string`, optional): Custom hardware identifier.
-- **Returns**: `boolean, table`.
+- **Returns**: `true, response_table`
 
-### `app:upgrade(options)`
-Applies an unused license key to extend the expiry of an existing user.
-- **Parameters**:
-  - `options.username` (`string`): Existing username.
-  - `options.license` (`string`): Unused license key.
-- **Returns**: `boolean`.
-
-### `app:logout()`
-Terminates the active session and clears `user_data`.
-- **Parameters**: None.
-- **Returns**: `boolean`.
-
----
-
-## Variables & Files
-
-### `app:var(options)`
-Fetches a global variable configured in the EpicAuth dashboard.
-- **Parameters**: `options.name` (`string`) or string identifier.
-- **Returns**: `string` (variable value).
-
-### `app:getvar(options)`
-Fetches a custom variable assigned specifically to the authenticated user.
-- **Parameters**: `options.name` (`string`) or string identifier.
-- **Returns**: `string` (variable value).
-
-### `app:setvar(options)`
-Sets or updates a custom variable for the authenticated user.
-- **Parameters**:
-  - `options.name` (`string`): Variable name.
-  - `options.value` (`string`): Variable value.
-- **Returns**: `boolean`.
-
-### `app:file(options)`
-Downloads file contents stored on EpicAuth by its File ID.
-- **Parameters**: `options.id` (`string`) or string file ID.
-- **Returns**: `string` (raw file contents).
-
-### `app:webhook(options)`
-Dispatches an event to a pre-configured webhook endpoint.
-- **Parameters**:
-  - `options.id` (`string`): Webhook ID.
-  - `options.param` (`string`): Query parameters or URI segment.
-  - `options.body` (`string`, optional): Request body payload.
-  - `options.conttype` (`string`, optional): Content-Type header.
-- **Returns**: `string` (server response).
-
----
-
-## Session & Machine Verification
+### `app:upgrade(options_or_username, license?)`
+Applies an unused license key to extend an existing user's subscription.
+- **Returns**: `true, response_table`
 
 ### `app:check()`
-Verifies whether the current session is still valid on the server.
-- **Parameters**: None.
-- **Returns**: `boolean`.
+Verifies that the active session is still valid on the server.
+- **Returns**: `true` (raises `API_ERROR` if invalid)
 
-### `app:checkblacklist()`
-Checks whether the current device's HWID is blacklisted.
-- **Parameters**: None.
-- **Returns**: `boolean` (`true` if clean, fails if blacklisted).
+### `app:check_blacklist(options_or_hwid?)` *(alias: `checkblacklist`)*
+Checks whether the machine's HWID/IP is blacklisted.
+- **Returns**: `false` when clean; raises `EpicAuthError[BLACKLISTED]` when blacklisted.
 
-### `app:ban()`
-Bans the currently authenticated user.
-- **Parameters**: None.
-- **Returns**: `boolean`.
-
-### `app:getHWID()`
-Generates the platform-appropriate hardware identifier.
-- **Parameters**: None.
-- **Returns**: `string` (32-character or GUID identifier).
+### `app:logout()`
+Terminates the active session on the server and **always** clears local `session_id`, `initialized`, and `user_data`.
+- **Returns**: `true`
 
 ---
 
-## Statistics & Community
+## Variables, Files, Webhooks, Logs, Stats, Chat & 2FA
 
-### `app:fetchStats()`
-Retrieves application statistics and updates `app.app_data`.
-- **Returns**: `table` containing `numUsers`, `numKeys`, `onlineUsers`, `app_ver`, `customer_panel`.
-
-### `app:fetchOnline()`
-Retrieves current count of online users.
-- **Returns**: `number` or `nil`.
-
-### `app:log(options)`
-Sends an audit log entry to the EpicAuth dashboard or linked Discord webhook.
-- **Parameters**: `options.message` (`string`) or string message.
-- **Returns**: `table`.
-
-### `app:chatGet(options)`
-Retrieves recent messages from a chat channel.
-- **Parameters**: `options.channel` (`string`).
-- **Returns**: `table` of messages `{ { author = "...", message = "...", timestamp = 123456 }, ... }`.
-
-### `app:chatSend(options)`
-Sends a message to a chat channel.
-- **Parameters**:
-  - `options.channel` (`string`): Channel name.
-  - `options.message` (`string`): Message body.
-- **Returns**: `boolean`.
-
-### `app:changeUsername(options)`
-Updates the username of the authenticated user.
-- **Parameters**: `options.username` (`string`).
-- **Returns**: `boolean`.
+| Method | Legacy Alias | Parameters | Returns | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `var(opts)` | — | `{ name }` or `name` | `string` | Fetch global server variable. |
+| `get_var(opts)` | `getvar` | `{ name }` or `name` | `string` | Fetch user-scoped variable. |
+| `set_var(opts, val?)` | `setvar` | `{ name, value }` or `(name, val)` | `true` | Set user-scoped variable. |
+| `ban()` | — | — | `true` | Ban currently authenticated user. |
+| `file(opts)` | — | `{ id }` or `id` | `string` | Download protected file contents (signature-exempt). |
+| `webhook(opts, ...)` | — | `{ id, param?, body?, conttype? }` | `string` | Trigger configured server webhook. |
+| `log(opts)` | — | `{ message }` or `message` | `true, table` | Send audit log entry (signature-exempt). |
+| `fetch_online()` | `fetchOnline` | — | `number \| nil` | Current online user count. |
+| `fetch_stats()` | `fetchStats` | — | `table` | Fetch & cache app statistics snapshot. |
+| `chat_get(opts)` | `chatGet` | `{ channel }` or `channel` | `table` | List of `{ author, message, timestamp }`. |
+| `chat_send(opts, ch?)` | `chatSend` | `{ channel, message }` or `(msg, ch)` | `boolean` | Send message to a chat channel. |
+| `change_username(opts)` | `changeUsername` | `{ username }` or `username` | `boolean` | Change authenticated user's username. |
+| `enable_2fa(opts?)` | `enable2fa` | `{ code? }` or `code?` | `{ secret_code, qr_code } \| nil, table` | Initiate or confirm 2FA (signature-exempt). |
+| `disable_2fa(opts)` | `disable2fa` | `{ code }` or `code` | `true, table` | Disable 2FA using verification code (signature-exempt). |
+| `get_hwid()` | `getHWID` | — | `string` | Resolve cross-platform HWID. |
 
 ---
 
-## Two-Factor Authentication (2FA)
+## Structured Errors (`EpicAuth.EpicAuthError` & `EpicAuth.Errors`)
 
-### `app:enable2fa(options)`
-Enables two-factor authentication. If called without a code, displays QR code and secret key, then prompts for the authenticator code.
-- **Parameters**: `options.code` (`string`, optional).
-- **Returns**: `table`.
+All failures raise an `EpicAuthError` table with `err.name == "EpicAuthError"`, `err.code`, `err.message`, and optional `err.status`, `err.download_url`, `err.clock_diff`, and `err.cause`.
 
-### `app:disable2fa(options)`
-Disables two-factor authentication.
-- **Parameters**: `options.code` (`string`, optional). Prompts if omitted.
-- **Returns**: `table`.
+Use `EpicAuth.EpicAuthError.is(err, code)` to match error codes reliably:
+
+- `INVALID_CONFIG`
+- `INVALID_APPLICATION`
+- `OUTDATED_VERSION` (`err.download_url`)
+- `NOT_INITIALIZED`
+- `ALREADY_INITIALIZED`
+- `MISSING_SIGNATURE_HEADERS`
+- `CLOCK_DESYNC` (`err.clock_diff`)
+- `SIGNATURE_VERIFICATION_FAILED`
+- `MISSING_SUBSCRIPTIONS`
+- `BLACKLISTED`
+- `NETWORK_ERROR`
+- `JSON_DECODE_ERROR`
+- `API_ERROR` (`err.status`)
+- `IMMUTABLE_STATE`

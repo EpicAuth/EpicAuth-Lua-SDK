@@ -1,0 +1,50 @@
+# EpicAuth Lua SDK (`epicauth`)
+
+> Official Lua SDK for [EpicAuth](https://epicauth.cc) — licensing, user authentication, HWID locking, remote variables, protected files, webhooks, chat, and pure-Lua RFC 8032 Ed25519-verified sessions across Lua 5.1, 5.2, 5.3, 5.4, LuaJIT, Roblox, FiveM, and GameGuardian.
+
+## Installation
+
+LuaRocks:
+```bash
+luarocks install epicauth
+```
+
+Standalone single-file bundle (for sandboxes, Roblox, FiveM, GameGuardian):
+```lua
+local EpicAuth = dofile("epicauth.bundle.lua")
+```
+
+## Core Rules (Read Before Integrating)
+
+1. **Ask the user for real credentials**: Before generating final runnable code, ask the user for their `name`, `ownerid`, and `version` from **https://epicauth.cc/app** (API v1.3 does not use `secret`). Prefer loading them from `EPICAUTH_APP_NAME`, `EPICAUTH_OWNER_ID`, and `EPICAUTH_APP_VERSION` environment variables when available.
+2. **Single-Instance Session Lifecycle**: Construct `EpicAuth.new(...)` **once** per EpicAuth app, call `app:init()` **once**, and perform all subsequent operations (`license`, `login`, `var`, `file`, `check`, `logout`, etc.) on that same `app` instance. Internal state (`session_id`, `initialized`, `user_data`, `app_data`) is privately encapsulated — never recreate the client per request or pass `session_id` manually.
+3. **Structured Errors & Defensive Snapshots**: `exitOnError` defaults to `false`, raising structured `EpicAuthError` objects with `err.code` (`EpicAuth.Errors.*`). `app:get_user_data()` / `app.user_data` and `app:get_app_data()` / `app.app_data` return defensively cloned snapshots.
+
+## Minimal Pattern
+
+```lua
+local EpicAuth = require("epicauth")
+
+local app = EpicAuth.new({
+    name = os.getenv("EPICAUTH_APP_NAME"),
+    ownerid = os.getenv("EPICAUTH_OWNER_ID"),
+    version = os.getenv("EPICAUTH_APP_VERSION"),
+})
+
+app:init()
+app:license({ license = os.getenv("EPICAUTH_LICENSE") })
+
+local user = app:get_user_data()
+print("Authenticated as:", user.username, user.subscription)
+```
+
+## Documentation
+
+- [AI Integration Guide](AGENTS.md): Mandatory rules for AI coding assistants (credential prompts, `EPICAUTH_*` env vars, single-instance lifecycle, API quick-check).
+- [Getting Started](docs/getting-started.md): LuaRocks, single-file bundle, vendoring, retrieving dashboard credentials from https://epicauth.cc/app, and minimal working examples.
+- [Session Lifecycle](docs/session-lifecycle.md): How `session_id` and internal state are encapsulated, defensive snapshot isolation, redaction, and lifecycle transitions.
+- [API Reference](docs/api-reference.md): Complete method signatures (canonical snake_case and legacy camelCase aliases), options, data models, and `EpicAuthError` codes.
+- [Security & Integrity Model](docs/security.md): Pure-Lua RFC 8032 Ed25519 signature verification, anti-replay 25-second clock window, HWID resolution, and log redaction.
+- [Game Engine Guides](docs/game-environments.md): Roblox, FiveM, GameGuardian, and custom `http_handler` integration.
+- [Changelog & Migration Notes](CHANGELOG.md): Release history and v1.0.x -> v1.1.0 migration guide.
+- [README](README.md): Project overview and quickstart.

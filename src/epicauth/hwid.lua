@@ -16,7 +16,8 @@ function hwid.get(custom_override)
         if ok and val and tostring(val) ~= "" then
             return tostring(val)
         end
-    elseif (type(custom_override) == "string" or type(custom_override) == "number") and #tostring(custom_override) > 0 then
+    elseif (type(custom_override) == "string" or type(custom_override) == "number")
+        and #tostring(custom_override) > 0 then
         return tostring(custom_override)
     end
 
@@ -36,7 +37,8 @@ function hwid.get(custom_override)
 
         local username = (os and type(os.getenv) == "function" and os.getenv("USERNAME")) or ""
         if #username > 0 then
-            local ok_sid, p_sid = pcall(io.popen, string.format('wmic useraccount where name="%s" get sid 2>nul', username))
+            local cmd = string.format('wmic useraccount where name="%s" get sid 2>nul', username)
+            local ok_sid, p_sid = pcall(io.popen, cmd)
             if ok_sid and p_sid then
                 local sid_out = p_sid:read("*a")
                 p_sid:close()
@@ -60,7 +62,8 @@ function hwid.get(custom_override)
         end
 
         if type(io.popen) == "function" then
-            local ok, p = pcall(io.popen, "ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | grep IOPlatformSerialNumber")
+            local cmd = "ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | grep IOPlatformSerialNumber"
+            local ok, p = pcall(io.popen, cmd)
             if ok and p then
                 local out = p:read("*a")
                 p:close()
